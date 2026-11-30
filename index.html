@@ -412,6 +412,7 @@ tr.rowdone td{background:#f6fdf8}
   #app,.topbar,.tabs,.sosfab,#modals,#toast{display:none !important}
   #printArea{display:block !important;font-family:Arial,Helvetica,sans-serif;color:#000}
   #printArea th{text-transform:none !important;letter-spacing:0 !important}
+  #printArea td,#printArea th{white-space:normal !important}
   #printArea table{box-sizing:border-box}
 }
 </style>
@@ -1931,11 +1932,11 @@ function pendingBefore(k){
   const out=[];
   Object.keys(S.days).filter(d=>d<k).sort().slice(-90).forEach(dk=>{
     const d=S.days[dk]; if(!d) return;
-    dayIssues(d).filter(x=>!x.fixed).forEach(x=>out.push({src:'issue',day:dk,id:x.id,room:x.room,kind:x.kind,note:x.note,at:x.at,pics:issuePics(x,d)}));
+    dayIssues(d).filter(x=>!x.fixed).forEach(x=>out.push({src:'issue',day:dk,id:x.id,room:x.room,kind:x.kind,note:x.note,at:x.at,pics:issuePics(x,d),urg:!!x.urg}));
     ROOMS.forEach(r=>{ const t=d.tasks&&d.tasks[r.no]; if(!t) return; const obs=(t.obs||'').trim();
-      if((obs||(t.photos||[]).length)&&!t.fix){ const c=cleaner(d.assign[r.no]); out.push({src:'averia',day:dk,id:r.no,room:r.no,kind:'mant',note:(obs||'📷')+(c?' ('+c.name+')':''),at:null,pics:t.photos||[]}); } });
+      if((obs||(t.photos||[]).length)&&!t.fix){ const c=cleaner(d.assign[r.no]); out.push({src:'averia',day:dk,id:r.no,room:r.no,kind:'mant',note:(obs||'📷')+(c?' ('+c.name+')':''),at:null,pics:t.photos||[],urg:!!t.urg}); } });
   });
-  return out.sort((a,b)=>a.room.localeCompare(b.room)||a.day.localeCompare(b.day));
+  return out.sort((a,b)=>(b.urg-a.urg)||a.room.localeCompare(b.room)||a.day.localeCompare(b.day));
 }
 function shortDay(dk){ const p=dk.split('-'); return p[2]+'/'+p[1]; }
 function issuesCard(k,day){
@@ -1951,13 +1952,14 @@ function issuesCard(k,day){
     '<div class="btnrow" style="margin-top:8px"><button class="btn btn-primary" data-act="issueadd">＋ '+T('Guardar','保存')+'</button><button class="btn btn-ghost" data-act="issuewithpic">📷 '+T('Con foto','带照片')+'</button></div>';
   if(list.length){
     h+='<div style="margin-top:12px">';
-    list.forEach(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro;
-      h+='<div class="list-row" style="align-items:flex-start"><div class="rn" style="font-weight:800;width:52px;flex:0 0 auto">'+esc(x.room)+'</div>'+
-        '<div class="g"><span class="badge" style="background:'+K.bg+';color:'+K.col+'">'+K.ic+' '+K.zh+'</span>'+
+    list.slice().sort((a,b)=>(!!b.urg-!!a.urg)).forEach(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro;
+      h+='<div class="list-row" style="align-items:flex-start'+(x.urg&&!x.fixed?';background:#fff1f1;border-radius:10px':'')+'"><div class="rn" style="font-weight:800;width:52px;flex:0 0 auto">'+esc(x.room)+'</div>'+
+        '<div class="g">'+(x.urg?'<span class="badge" style="background:#b91c1c;color:#fff">🚨 '+T('URGENTE','急修')+'</span> ':'')+'<span class="badge" style="background:'+K.bg+';color:'+K.col+'">'+K.ic+' '+K.zh+'</span>'+
         (x.fixed?' <span class="badge b-done">✓ '+T('Resuelto','已解决')+'</span>':'')+
         '<div style="font-size:13.5px;margin-top:3px;'+(x.fixed?'color:#8b96ab;text-decoration:line-through':'')+'">'+esc(x.note||'—')+'</div>'+
         picsHtml(issuePics(x,day))+
         '<div style="font-size:11px;color:#93a0b6">'+hhmm(x.at)+'</div></div>'+
+        '<button class="btn btn-sm '+(x.urg?'btn-danger':'btn-ghost')+'" data-act="urgissue" data-k="'+x.id+'" data-day="'+k+'" title="'+T('Urgente','急修')+'">🚨</button>'+
         '<button class="btn btn-sm btn-ghost" data-act="issuefix" data-k="'+x.id+'" title="'+T('Resuelto','已解决')+'">'+(x.fixed?'↺':'✓')+'</button>'+
         '<button class="btn btn-sm btn-ghost" data-act="issuedel" data-k="'+x.id+'" title="'+T('Borrar','删除')+'" style="color:#b91c1c">🗑</button></div>';
     });
@@ -1969,10 +1971,11 @@ function issuesCard(k,day){
       '<div style="font-weight:800;font-size:13.5px;color:#b45309">⏳ '+T('Pendientes de días anteriores','之前没修好的')+' ('+old.length+')</div>'+
       '<div style="font-size:11.5px;color:#7b8aa5;margin:2px 0 6px">'+T('Salen cada día hasta que pulses ✓ arreglado.','每天都会显示，直到点 ✓ 已修好。')+'</div>';
     old.forEach(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro;
-      h+='<div class="list-row" style="align-items:flex-start"><div class="rn" style="font-weight:800;width:52px;flex:0 0 auto">'+esc(x.room)+'</div>'+
-        '<div class="g"><span class="badge" style="background:'+K.bg+';color:'+K.col+'">'+K.ic+' '+K.zh+'</span> <span class="badge">'+shortDay(x.day)+'</span>'+
+      h+='<div class="list-row" style="align-items:flex-start'+(x.urg?';background:#fff1f1;border-radius:10px':'')+'"><div class="rn" style="font-weight:800;width:52px;flex:0 0 auto">'+esc(x.room)+'</div>'+
+        '<div class="g">'+(x.urg?'<span class="badge" style="background:#b91c1c;color:#fff">🚨 '+T('URGENTE','急修')+'</span> ':'')+'<span class="badge" style="background:'+K.bg+';color:'+K.col+'">'+K.ic+' '+K.zh+'</span> <span class="badge">'+shortDay(x.day)+'</span>'+
         '<div style="font-size:13.5px;margin-top:3px">'+esc(x.note||'—')+'</div>'+picsHtml(x.pics)+'</div>'+
-        '<button class="btn btn-sm btn-ok" data-act="oldfix" data-k="'+esc(x.id)+'" data-day="'+x.day+'" data-src="'+x.src+'">✓ '+T('Arreglado','已修好')+'</button></div>';
+        '<div style="display:flex;flex-direction:column;gap:5px"><button class="btn btn-sm btn-ok" data-act="oldfix" data-k="'+esc(x.id)+'" data-day="'+x.day+'" data-src="'+x.src+'">✓ '+T('Arreglado','已修好')+'</button>'+
+        '<button class="btn btn-sm '+(x.urg?'btn-danger':'btn-ghost')+'" data-act="'+(x.src==='issue'?'urgissue':'urgtask')+'" data-k="'+esc(x.id)+'" data-day="'+x.day+'">🚨 '+T('Urgente','急修')+'</button></div></div>';
     });
     h+='</div>';
   }
@@ -1987,6 +1990,7 @@ function openAddIssue(room,note,kind,pics){
     '<label class="lb">'+T('Habitación','房号')+'</label><input class="inp" id="aiRoom" list="roomList2" inputmode="numeric" value="'+esc(room||'')+'">'+
     '<label class="lb">'+T('Tipo','类型')+'</label><select class="inp" id="aiKind">'+Object.keys(ISSUE_KINDS).map(kk=>'<option value="'+kk+'" '+(kk===(kind||'mant')?'selected':'')+'>'+ISSUE_KINDS[kk].ic+' '+ISSUE_KINDS[kk].zh+' · '+ISSUE_KINDS[kk].es+'</option>').join('')+'</select>'+
     '<label class="lb">'+T('Problema','问题')+'</label><textarea class="inp" id="aiNote" rows="3">'+esc(note||'')+'</textarea>'+
+    '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px;font-weight:700;color:#b91c1c"><input type="checkbox" id="aiUrg" '+(UI.aiUrg?'checked':'')+' style="width:22px;height:22px"> 🚨 '+T('Urgente','急修')+'</label>'+
     '<label class="lb">'+T('Fotos','照片')+' ('+ph.length+')</label>'+
     (ph.length?'<div class="thumbs">'+ph.map((p,i)=>'<div style="position:relative"><img src="'+p+'" style="width:64px;height:64px"><b data-act="aidelpic" data-k="'+i+'" style="position:absolute;top:-6px;right:-6px;background:#b91c1c;color:#fff;border-radius:50%;width:20px;height:20px;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer">✕</b></div>').join('')+'</div>':'')+
     '<label class="btn btn-ghost btn-sm" style="cursor:pointer;margin-top:6px">📷 '+T('Añadir foto','加照片')+'<input type="file" accept="image/*" multiple style="display:none" data-aiphoto="1"></label>'+
@@ -2221,7 +2225,18 @@ function printPersonal(k,cid){
   if(!pages.length){ toast(T('No tiene habitaciones hoy','今天没有分到房间')); return; }
   showPrint(pages.join(''), cid?(cleaner(cid).name+(cleaner(cid).alias?' '+cleaner(cid).alias:'')):T('Una hoja por persona','每人一张')+' ('+pages.length+')');
 }
-function printParte(k){
+/* elegir qué imprimir · 选择打印内容 */
+function openPrintParte(k){
+  const day=S.days[k];
+  const nU=day?(Object.values(day.tasks||{}).filter(t=>t.urg&&!t.fix&&((t.obs||'').trim()||(t.photos||[]).length)).length+dayIssues(day).filter(x=>x.urg&&!x.fixed).length):0;
+  const nOld=pendingBefore(k).filter(x=>x.urg).length;
+  openModal('<div class="sheet-h"><h3>🖨 '+T('¿Qué imprimir?','打印哪些？')+'</h3><button class="x" data-act="close">✕</button></div>'+
+    '<button class="btn btn-danger btn-lg btn-block" data-act="printrevgo" data-k="urg" style="margin-bottom:10px">🚨 '+T('Solo urgentes','只打印急修')+' ('+(nU+nOld)+')</button>'+
+    '<button class="btn btn-primary btn-lg btn-block" data-act="printrevgo" data-k="pend" style="margin-bottom:10px">🔧 '+T('Solo sin arreglar','只打印没修好的')+'</button>'+
+    '<button class="btn btn-ghost btn-lg btn-block" data-act="printrevgo" data-k="all">📄 '+T('Todo','全部打印')+'</button>');
+}
+function printParte(k,mode){
+  mode=mode||'all';
   const day=S.days[k]; if(!day){ toast('Sin datos'); return; }
   const ch=day.checks||{};
   const bad=[], av=[];
@@ -2230,24 +2245,27 @@ function printParte(k){
     const x=ch[r.no];
     if(x && x.ok===0){
       const cb=cleanedBy(day,r.no);
-      bad.push([r.no,r.floor,cb.name,cb.end?hhmm(cb.end):'',(x.kind==='queja'?'QUEJA':'NO PASA'),x.note||'',hhmm(x.at),(x.photos||[])]);
+      if(mode!=='urg') bad.push([r.no,r.floor,cb.name,cb.end?hhmm(cb.end):'',(x.kind==='queja'?'QUEJA':'NO PASA'),x.note||'',hhmm(x.at),(x.photos||[])]);
     }
     const obs=(t.obs||'').trim();
     if(obs){
       const cb=cleanedBy(day,r.no);
-      av.push([r.no,cb.name,obs.replace(/\n/g,' '),(t.fix?'Arreglado':'Pendiente'),(t.photos||[])]);
+      if((mode==='urg'&&(!t.urg||t.fix))||(mode==='pend'&&t.fix)) return;
+      const row=[r.no,cb.name,(t.urg?'🚨 URGENTE · 急修 — ':'')+obs.replace(/\n/g,' '),(t.fix?'Arreglado':'Pendiente'),(t.photos||[])]; row.urg=!!t.urg&&!t.fix;
+      av.push(row);
     }
   });
-  const iss=dayIssues(day).map(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro; return [x.room, K.zh+' · '+K.es, x.note||'', hhmm(x.at), x.fixed?'Resuelto':'Pendiente', issuePics(x,day)]; });
-  const oldP=pendingBefore(k).map(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro; return [x.room, K.zh+' · '+K.es, x.note||'', shortDay(x.day), 'Pendiente', (x.pics||[])]; });
+  av.sort((a,b)=>(b.urg?1:0)-(a.urg?1:0));
+  const iss=dayIssues(day).filter(x=>mode==='urg'?(x.urg&&!x.fixed):mode==='pend'?!x.fixed:true).sort((a,b)=>(!!b.urg-!!a.urg)).map(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro; const row=[x.room, (x.urg?'🚨 URGENTE · ':'')+K.zh+' '+K.es, x.note||'', hhmm(x.at), x.fixed?'Resuelto':'Pendiente', issuePics(x,day)]; row.urg=!!x.urg&&!x.fixed; return row; });
+  const oldP=pendingBefore(k).filter(x=>mode!=='urg'||x.urg).map(x=>{ const K=ISSUE_KINDS[x.kind]||ISSUE_KINDS.otro; const row=[x.room, (x.urg?'🚨 URGENTE · ':'')+K.zh+' '+K.es, x.note||'', shortDay(x.day), 'Pendiente', (x.pics||[])]; row.urg=!!x.urg; return row; });
   const th='style="background:#0e1c3d;color:#fff;font-size:9pt;padding:4px 5px;text-align:left;border:1px solid #0e1c3d"';
-  const td='style="font-size:9pt;padding:4px 5px;border:1px solid #c8d0dd;vertical-align:top"';
+  const td='style="font-size:9pt;padding:4px 5px;border:1px solid #c8d0dd;vertical-align:top;overflow-wrap:anywhere;word-break:break-word"';
   function tbl(cols,rows,widths){
     if(!rows.length) return '<div style="font-size:9.5pt;color:#555;padding:6px 0">Sin incidencias · 无</div>';
     let o='<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:4mm"><thead><tr>';
     cols.forEach((c,i)=>{ o+='<th style="'+(widths[i]?'width:'+widths[i]+';':'')+'background:#0e1c3d;color:#fff;font-size:9pt;padding:4px 5px;text-align:left;border:1px solid #0e1c3d">'+c+'</th>'; });
     o+='</tr></thead><tbody>';
-    rows.forEach(r=>{ o+='<tr>'+r.map(v=>Array.isArray(v)
+    rows.forEach(r=>{ o+='<tr'+(r.urg?' style="background:#ffe4e4;font-weight:700"':'')+'>'+r.map(v=>Array.isArray(v)
       ? '<td '+td+'>'+(v.length?v.slice(0,3).map(p=>'<img src="'+p+'" style="width:15mm;height:15mm;object-fit:cover;border-radius:1mm;margin:0 1mm 1mm 0;vertical-align:top">').join('')+(v.length>3?'<span style="font-size:8pt">+'+(v.length-3)+'</span>':''):'—')+'</td>'
       : '<td '+td+'>'+esc(v)+'</td>').join('')+'</tr>'; });
     o+='</tbody></table>';
@@ -2256,11 +2274,11 @@ function printParte(k){
   const html='<div style="font-family:Arial,Helvetica,sans-serif;color:#111">'+
     '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #0e1c3d;padding-bottom:2mm;margin-bottom:4mm">'+
       '<div><div style="font-size:16pt;font-weight:800;letter-spacing:.5px">HOTEL NUEVA EUROPA</div>'+
-      '<div style="font-size:9pt;color:#555;margin-top:1mm">Parte diario · Revisión de habitaciones y averías · 每日查房与维修单</div></div>'+
+      '<div style="font-size:9pt;color:#555;margin-top:1mm">Parte diario · Revisión de habitaciones y averías · 每日查房与维修单'+(mode==='urg'?' — <b style="color:#b91c1c">SOLO URGENTES · 只打印急修</b>':mode==='pend'?' — <b>SOLO SIN ARREGLAR · 只打印没修好的</b>':'')+'</div></div>'+
       '<div style="text-align:right;font-size:9.5pt">'+esc(fechaLarga(k))+'<br><span style="color:#555;font-size:8.5pt">Impreso '+hhmm(Date.now())+'</span></div>'+
     '</div>'+
-    '<div style="font-size:11pt;font-weight:700;margin:0 0 2mm">1 · Habitaciones que NO pasan / quejas · 不合格与投诉 ('+bad.length+')</div>'+
-    tbl(['Hab.','Planta','Limpiada por','Fin','Resultado','Motivo','Revisado','Fotos'], bad, ['13mm','13mm','24mm','13mm','20mm','','16mm','34mm'])+
+    (mode==='urg'?'':'<div style="font-size:11pt;font-weight:700;margin:0 0 2mm">1 · Habitaciones que NO pasan / quejas · 不合格与投诉 ('+bad.length+')</div>'+
+    tbl(['Hab.','Planta','Limpiada por','Fin','Resultado','Motivo','Revisado','Fotos'], bad, ['13mm','13mm','24mm','13mm','20mm','','16mm','34mm']))+
     '<div style="font-size:11pt;font-weight:700;margin:6mm 0 2mm">2 · Averías para mantenimiento · 需要维修 ('+av.length+')</div>'+
     tbl(['Hab.','Quién limpió','Problema','Estado','Fotos'], av, ['14mm','28mm','','20mm','52mm'])+
     '<div style="font-size:11pt;font-weight:700;margin:6mm 0 2mm">3 · Apuntado por recepción · 前台登记的房间问题 ('+iss.length+')</div>'+
@@ -3572,7 +3590,7 @@ function collectIssues(all){
       const obs=(t.obs||'').trim(); if(!obs&&!(t.photos||[]).length) return;
       const rd=(t.rounds||[]).filter(x=>x.start&&x.end&&!x.void);
       const c=cleaner(d.assign[r.no]);
-      out.push({k,no:r.no,floor:r.floor,type:TYPES[r.type].es,st:d.status[r.no],who:c?c.name:'',endo:rd.length?hhmm(rd[rd.length-1].end):'',obs,photos:(t.photos||[]).length,pics:(t.photos||[]).slice(),fix:t.fix||null,cid:d.assign[r.no]||t.assignee||null});
+      out.push({k,no:r.no,floor:r.floor,type:TYPES[r.type].es,st:d.status[r.no],who:c?c.name:'',endo:rd.length?hhmm(rd[rd.length-1].end):'',obs,photos:(t.photos||[]).length,pics:(t.photos||[]).slice(),fix:t.fix||null,urg:!!t.urg,cid:d.assign[r.no]||t.assignee||null});
     });
   });
   return out;
@@ -3600,14 +3618,15 @@ function openIssues(){
   h+='<div class="btnrow" style="margin-bottom:12px"><button class="btn btn-primary" data-act="xls-today">⬇ Excel de hoy</button>'+
      '<button class="btn btn-gold" data-act="xls-all">⬇ Excel de todo</button></div>';
   if(!today.length) h+='<div class="empty" style="padding:18px"><div class="ic">✅</div>Hoy no hay problemas apuntados.</div>';
-  today.forEach(x=>{
-    h+='<div class="card tight" style="border-left:4px solid '+(x.fix?'#159a4c':'#b45309')+'">'+
-      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px"><b style="font-size:15px">'+x.no+'</b>'+
+  today.sort((a,b)=>(b.urg-a.urg)).forEach(x=>{
+    h+='<div class="card tight" style="border-left:4px solid '+(x.fix?'#159a4c':x.urg?'#b91c1c':'#b45309')+(x.urg&&!x.fix?';background:#fff6f6':'')+'">'+
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px"><b style="font-size:15px">'+x.no+'</b>'+(x.urg?'<span class="badge" style="background:#b91c1c;color:#fff">🚨 '+T('URGENTE','急修')+'</span> ':'')+
       '<span class="pill">'+esc(x.type)+'</span><span class="pill">'+x.st+'</span>'+
       '<span style="margin-left:auto;font-size:11.5px;color:#7b8aa5">'+esc(x.who)+(x.endo?' · '+x.endo:'')+'</span></div>'+
       '<div style="font-size:13.5px;white-space:pre-wrap">'+esc(x.obs||'📷')+'</div>'+
       ((x.pics&&x.pics.length)?'<div class="thumbs">'+x.pics.map(p=>'<img src="'+p+'" alt="foto" style="width:72px;height:72px">').join('')+'</div>':'')+
       '<div class="btnrow" style="margin-top:8px"><button class="btn btn-sm '+(x.fix?'btn-ok':'btn-ghost')+'" data-act="fix" data-k="'+x.no+'">'+(x.fix?'✓ Arreglado':'Marcar arreglado')+'</button>'+
+      '<button class="btn btn-sm '+(x.urg?'btn-danger':'btn-ghost')+'" data-act="urgtask" data-k="'+x.no+'" data-day="'+x.k+'">🚨 '+(x.urg?T('Urgente ✓','急修 ✓'):T('Urgente','急修'))+'</button>'+
       '<button class="btn btn-sm btn-ghost" data-act="viewroom" data-k="'+x.no+'">Ver habitación</button>'+
       (x.cid?'<button class="btn btn-sm btn-ghost" data-act="replyroom" data-k="'+x.no+'" data-cid="'+x.cid+'">💬 '+T('Responder','回复')+'</button>':'')+
       '<button class="btn btn-sm btn-ghost" data-act="toissue" data-k="'+x.no+'">📝 '+T('A revisión','加到查房记录')+'</button>'+
@@ -3952,20 +3971,23 @@ function handle(act,k,el){
       undoReopen(kk,d,k);
       if(d.checks) delete d.checks[k]; d.chkDel=d.chkDel||{}; d.chkDel[k]=Date.now();
       save(); closeModal(); render(); toast('Revisión borrada · 已取消'); break; }
-    case 'printrev': printParte(UI.sessionAdminDate()); break;
+    case 'printrev': openPrintParte(UI.sessionAdminDate()); break;
+    case 'printrevgo': closeModal(); printParte(UI.sessionAdminDate(),k); break;
     case 'printrep': printReparto(UI.date); break;
     case 'replyroom': { const cid=el.dataset.cid; openChat(cid); setTimeout(()=>{ const b=document.getElementById('msgTA'); if(b){ b.value='关于 '+k+' 房：'; b.focus(); } },60); break; }
     case 'toissue': { const d=S.days[UI.sessionAdminDate()]; const t=d&&d.tasks&&d.tasks[k]; openAddIssue(k,t?(t.obs||''):'','mant',t?(t.photos||[]):[]); break; }
     case 'msgissue': { const m=(S.msgs||[]).find(x=>x.id===k); if(!m) break; openAddIssue(roomInText(m.text),m.text+' ('+personName(m.from).split(' ')[0]+')','otro',[]); break; }
+    case 'urgissue': { const d=S.days[el.dataset.day||UI.sessionAdminDate()]; const x=d&&d.issues&&d.issues[k]; if(x){ x.urg=!x.urg; x.u=Date.now(); save(); render(); toast(x.urg?'🚨 '+T('Urgente','已标急修'):T('Ya no es urgente','取消急修')); } break; }
+    case 'urgtask': { const d=S.days[el.dataset.day||UI.sessionAdminDate()]; const t=d&&d.tasks&&d.tasks[k]; if(t){ t.urg=!t.urg; t.u=Date.now(); save(); if(document.querySelector('[data-act=xls-today]')) openIssues(); render(); toast(t.urg?'🚨 '+T('Urgente','已标急修'):T('Ya no es urgente','取消急修')); } break; }
     case 'issuewithpic': { openAddIssue(($('#isRoom').value||'').trim(),($('#isNote').value||'').trim(),$('#isKind').value,[]); break; }
-    case 'aidelpic': { (UI.aiPics||[]).splice(Number(k),1); const r=$('#aiRoom').value,n=$('#aiNote').value,kd=$('#aiKind').value; openAddIssue(r,n,kd); break; }
+    case 'aidelpic': { UI.aiUrg=!!($('#aiUrg')&&$('#aiUrg').checked); (UI.aiPics||[]).splice(Number(k),1); const r=$('#aiRoom').value,n=$('#aiNote').value,kd=$('#aiKind').value; openAddIssue(r,n,kd); break; }
     case 'aisave': {
       const room=($('#aiRoom').value||'').trim(), kind=$('#aiKind').value, note=($('#aiNote').value||'').trim();
       if(!ROOMS.find(r=>r.no===room)) return toast(T('Número de habitación no válido','房号不对'));
       if(!note) return toast(T('Escribe qué pasa','请写清楚问题'));
       const d=ensureDay(UI.sessionAdminDate()); d.issues=d.issues||{};
-      d.issues[uid('i')]={room,kind,note:note.slice(0,300),photos:(UI.aiPics||[]).slice(0,6),at:Date.now(),by:'admin',fixed:false,u:Date.now()};
-      UI.aiPics=[]; save(); closeModal(); render(); toast(T('Apuntado en revisión ✓','已加到查房记录 ✓')); break;
+      d.issues[uid('i')]={room,kind,note:note.slice(0,300),photos:(UI.aiPics||[]).slice(0,6),urg:!!($('#aiUrg')&&$('#aiUrg').checked),at:Date.now(),by:'admin',fixed:false,u:Date.now()};
+      UI.aiPics=[]; UI.aiUrg=false; save(); closeModal(); render(); toast(T('Apuntado en revisión ✓','已加到查房记录 ✓')); break;
     }
     case 'issueadd': {
       const room=($('#isRoom').value||'').trim(), kind=$('#isKind').value, note=($('#isNote').value||'').trim();
@@ -4176,7 +4198,7 @@ document.addEventListener('change',e=>{
   if(el.dataset.zone){ const z=S.cfg.zones.find(x=>x.id===el.dataset.zone); if(z){z.owner=el.value; z.u=Date.now(); S.cfgU=Date.now(); syncZonesToday(); save(); toast(T('Responsable actualizado','已更新负责人'));} return; }
   if(el.dataset.aiphoto){
     const files=Array.from(el.files||[]).slice(0,6); if(!files.length) return;
-    const r=$('#aiRoom').value,n=$('#aiNote').value,kd=$('#aiKind').value;
+    const r=$('#aiRoom').value,n=$('#aiNote').value,kd=$('#aiKind').value; UI.aiUrg=!!($('#aiUrg')&&$('#aiUrg').checked);
     UI.aiPics=UI.aiPics||[]; let left=files.length;
     files.forEach(f=>compressImg(f,url=>{ if(UI.aiPics.length<6) UI.aiPics.push(url); left--; if(left===0){ openAddIssue(r,n,kd); toast('Foto añadida · 已添加'); } }));
     return;
