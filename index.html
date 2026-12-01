@@ -602,8 +602,14 @@ function taskOf(day,no){
   if(!day.tasks[no]) day.tasks[no]={assignee:day.assign[no]||null,status:'pending',rounds:[],obs:'',photos:[],check:null,u:Date.now()};
   return day.tasks[no];
 }
+/* identificador corto de este móvil, para saber desde qué aparato se pulsó */
+function devTag(){
+  try{ let d=localStorage.getItem('hne_dev'); if(!d){ d=Math.random().toString(36).slice(2,6); localStorage.setItem('hne_dev',d); }
+    const ua=navigator.userAgent; const m=/iPhone/.test(ua)?'iPhone':/Android/.test(ua)?'Android':/Mac/.test(ua)?'Mac':/Windows/.test(ua)?'PC':'?';
+    return m+'-'+d+(window.matchMedia&&matchMedia('(display-mode: standalone)').matches?'-app':''); }catch(e){ return '?'; }
+}
 function logEv(day,cid,type,ref,txt){
-  day.events.push({t:Date.now(),cid,type,ref:ref||'',txt:txt||''});
+  day.events.push({t:Date.now(),cid,type,ref:ref||'',txt:txt||'',dv:devTag()});
   if(day.events.length>1200) day.events.splice(0,day.events.length-1200);
 }
 function attOf(k,cid){
@@ -1252,6 +1258,14 @@ function startTask(k,kind,key,cid){
   t.rounds=t.rounds||[]; t.rounds.push({start:Date.now(),end:null,by:cid});
   logEv(day,cid,'start',kind+':'+key,'');
   save(); return true;
+}
+/* lo que esta persona tiene empezado ahora mismo */
+function doingOf(k,cid){
+  const day=S.days[k]; if(!day) return [];
+  const out=[];
+  [['room',day.tasks],['zone',day.zones],['extra',day.extras]].forEach(([kind,o])=>Object.keys(o||{}).forEach(key=>{
+    const t=o[key]; if(t&&t.status==='doing'&&t.assignee===cid) out.push({kind,key}); }));
+  return out;
 }
 function finishTask(k,kind,key,cid){
   const day=ensureDay(k); const t=tObj(day,kind,key); if(!t) return false;
@@ -4054,17 +4068,31 @@ function handle(act,k,el){
     case 'start': {
       const cid=S.session.role==='cleaner'?S.session.uid:null;
       if(!cid) break;
+      /* evita el doble toque: el botón de debajo se mueve tras pulsar */
+      if(Date.now()-(UI.lastTap||0)<1500) break;
+      /* no se puede empezar otra mientras haya una en marcha */
+      const busy=doingOf(TODAY(),cid).filter(x=>!(x.kind===el.dataset.kind&&x.key===k));
+      if(busy.length&&!el.dataset.both){
+        openModal('<div class="sheet-h"><h3>⚠️ 同时做两间？</h3><button class="x" data-act="close">✕</button></div>'+
+          '<div style="font-size:16px;line-height:1.6">你正在做 <b style="font-size:20px">'+busy.map(x=>esc(placeName(x.kind,x.key))).join('、')+'</b>，还没按「完成」。<br>现在要开始 <b style="font-size:20px">'+esc(placeName(el.dataset.kind,k))+'</b>。</div>'+
+          '<div style="font-size:13px;color:#7b8aa5;margin-top:6px">Ya tienes otra empezada. ¿Haces las dos a la vez?</div>'+
+          '<button class="btn btn-primary btn-lg btn-block" data-act="close" style="margin-top:14px">← 按错了，不开始 · Cancelar</button>'+
+          '<button class="btn btn-ghost btn-block" data-act="start" data-kind="'+el.dataset.kind+'" data-k="'+esc(k)+'" data-both="1" style="margin-top:8px">两间一起做 · Hacer las dos</button>');
+        break;
+      }
+      if(el.dataset.both) closeModal();
       if(!startTask(TODAY(),el.dataset.kind,k,cid)) break;
-      render(); toast('Empezada · 开始计时'); break;
+      UI.lastTap=Date.now(); render(); toast('Empezada · 开始计时'); break;
     }
     case 'finish': {
       const cid=S.session.role==='cleaner'?S.session.uid:null; if(!cid) break;
+      if(Date.now()-(UI.lastTap||0)<1500) break;
       const kind=el.dataset.kind;
       const d=ensureDay(TODAY()); const t=tObj(d,kind,k);
       const r=t&&t.rounds?t.rounds[t.rounds.length-1]:null;
       const el2=Math.round((Date.now()-(r?r.start:Date.now()))/1000);
       if(kind==='room'&&el2<180) return confirmModal('Solo han pasado <b>'+seghm(el2)+'</b>. ¿Seguro que está terminada?<br><span style="color:#8b96ab;font-size:13px">时间太短，确认已经打扫完了吗？</span>','Sí, terminada','confirmfinish',kind+'|'+k);
-      finishTask(TODAY(),kind,k,cid); render(); toast('✓ LIMPIA · 已完成'); break;
+      finishTask(TODAY(),kind,k,cid); UI.lastTap=Date.now(); render(); toast('✓ LIMPIA · 已完成'); break;
     }
     case 'confirmfinish': { const [kind,key]=k.split('|'); finishTask(TODAY(),kind,key,S.session.uid); closeModal(); render(); toast('✓ LIMPIA · 已完成'); break; }
     case 'room': openRoomModal(k); break;
