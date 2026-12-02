@@ -698,7 +698,52 @@ function quotaMap(active,W){
 function floorRankBase(c,f){ return floorRank(c,f); }
 /* Las suites compartidas se prueban con distintas parejas y se queda el reparto más parejo
    (carga, máximo 2 plantas y tipos de habitación). */
+/* si alguien descansa: las 2 camas de SALIDA se reparten por igual, aunque alguien pise una 3ª planta */
 function autoAssign(k){
+  const res=autoAssignInner(k);
+  try{ balanceTwinCORest(k); }catch(e){ console.error(e); }
+  return res;
+}
+function balanceTwinCORest(k){
+  const day=ensureDay(k);
+  const all=S.cfg.cleaners.filter(c=>c.active), active=activeCleaners(day);
+  if(active.length<2||active.length>=all.length) return;          /* nadie descansa: manda la regla de plantas */
+  const owner=suiteOwnerId();
+  const isTCO=no=>{ const r=ROOMMAP[no]; return r&&r.type==='TWIN'&&day.status[no]==='CO'; };
+  const twins=Object.keys(day.assign).filter(isTCO);
+  const tot=twins.length; if(!tot) return;
+  const cnt=()=>{ const c={}; active.forEach(x=>c[x.id]=0); twins.forEach(no=>{ const w=day.assign[no]; if(c[w]!==undefined) c[w]++; }); return c; };
+  const floorsOf=cid=>new Set(Object.keys(day.assign).filter(no=>day.assign[no]===cid).map(no=>ROOMMAP[no].floor));
+  const give=(no,to)=>{ day.assign[no]=to; if(day.tasks[no]&&day.tasks[no].status==='pending') day.tasks[no].assignee=to; };
+  const backOf=(r,g,strict)=>{ const gf=floorsOf(g);
+    return Object.keys(day.assign).filter(no=>day.assign[no]===r&&day.status[no]==='CO'&&typeGroup(ROOMMAP[no].type)==='D'&&roomUnits(no)===1&&!LIQUAN_SUITES.includes(no)&&(!day.tasks[no]||day.tasks[no].status==='pending')&&(!strict||gf.has(ROOMMAP[no].floor)))
+      .sort((x,y)=>(gf.has(ROOMMAP[y].floor)?1:0)-(gf.has(ROOMMAP[x].floor)?1:0))[0]||null; };
+  for(let it=0; it<20; it++){
+    const c=cnt(), dev={}; active.forEach(x=>dev[x.id]=c[x.id]-catIdeal(active,x.id,tot));
+    const G=active.map(x=>x.id).sort((a,b)=>dev[b]-dev[a]), R=G.slice().reverse();
+    let done=false;
+    /* primero: parejas donde la doble devuelta cae en una planta que g ya hace (g no gana planta) */
+    for(const strict of [true,false]){
+      for(const g of G){ for(const r of R){
+        if(g===r||dev[g]-dev[r]<=1+1e-9) continue;
+        const mine=twins.filter(no=>day.assign[no]===g&&(!day.tasks[no]||day.tasks[no].status==='pending')); if(!mine.length) continue;
+        const back=backOf(r,g,strict);
+        const rf=floorsOf(r); mine.sort((x,y)=>(rf.has(ROOMMAP[y].floor)?1:0)-(rf.has(ROOMMAP[x].floor)?1:0));
+        if(back||!strict){ give(mine[0],r); if(back) give(back,g); done=true; break; }
+        /* cadena de 3: r da una doble a z (planta que z ya hace) y z da una doble a g (planta que g ya hace) */
+        for(const z of active.map(x=>x.id)){ if(z===g||z===r) continue;
+          const b2=backOf(z,g,true); if(!b2) continue;
+          const b1=backOf(r,z,true); if(!b1) continue;
+          give(mine[0],r); give(b1,z); give(b2,g); done=true; break; }
+        if(done) break; }
+        if(done) break; }
+      if(done) break;
+    }
+    if(!done) break;
+  }
+  day.cfgU=Date.now();
+}
+function autoAssignInner(k){
   const day=ensureDay(k);
   const active=activeCleaners(day);
   const base=autoAssignCore(k,{});
@@ -1267,11 +1312,22 @@ function doingOf(k,cid){
     const t=o[key]; if(t&&t.status==='doing'&&t.assignee===cid) out.push({kind,key}); }));
   return out;
 }
+/* momento del último avance de una tarea (empezar, terminar, reabrir, editar horas) */
+function taskProg(t){
+  let m=t&&t.su||0;
+  ((t&&t.rounds)||[]).forEach(r=>{ m=Math.max(m,r.start||0,r.end||0,r.reopen||0); });
+  return m;
+}
+function copyProg(from,to){
+  to.status=from.status; to.rounds=JSON.parse(JSON.stringify(from.rounds||[])); if(from.su) to.su=from.su;
+  if(from.status!=='pending'&&from.assignee) to.assignee=from.assignee;
+  if('check' in from) to.check=from.check;
+}
 function finishTask(k,kind,key,cid){
   const day=ensureDay(k); const t=tObj(day,kind,key); if(!t) return false;
   if(t.status!=='doing'){ toast('Primero hay que empezar · 请先点开始'); return false; }
   const r=t.rounds[t.rounds.length-1]; if(r && !r.end) r.end=Date.now();
-  t.status='done'; t.u=Date.now();
+  t.status='done'; t.u=Date.now(); t.su=t.u;
   logEv(day,cid,'done',kind+':'+key,'');
   save(); return true;
 }
@@ -1406,8 +1462,14 @@ function mergeRemote(rem){
       Object.keys(rs).forEach(key=>{
         const a=L[sec][key], b=rs[key];
         /* el envío en vivo llega sin fotos: nunca borrar las fotos que ya tenemos */
-        if(!a || ((b.u||0)>(a.u||0))){ if(a&&a.photos&&!('photos' in b)) b.photos=a.photos; else if(!('photos' in b)&&sec!=='extras') b.photos=[]; L[sec][key]=b; changed=true; }
-        else if(a&&b.photos&&b.photos.length&&!(a.photos&&a.photos.length)){ a.photos=b.photos; changed=true; }
+        if(!a || ((b.u||0)>(a.u||0))){ if(a&&a.photos&&!('photos' in b)) b.photos=a.photos; else if(!('photos' in b)&&sec!=='extras') b.photos=[];
+          /* el progreso (empezar / terminar) nunca se pierde por otro cambio (urgente, nota, foto…) hecho con una copia vieja */
+          if(a&&sec!=='issues'&&taskProg(a)>taskProg(b)) copyProg(a,b);
+          L[sec][key]=b; changed=true; }
+        else{
+          if(a&&b.photos&&b.photos.length&&!(a.photos&&a.photos.length)){ a.photos=b.photos; changed=true; }
+          if(a&&sec!=='issues'&&taskProg(b)>taskProg(a)){ copyProg(b,a); changed=true; }
+        }
       });
     });
     if(R.events&&R.events.length){
@@ -1875,7 +1937,7 @@ function resumeTask(k,kind,key,mode){
     if(last&&last.start){ last.end=null; last.void=false; }
     else rs.push({start:Date.now(),end:null,by:t.assignee||'admin',manual:true});
   }
-  t.rounds=rs; t.status='doing'; t.check=null; t.u=Date.now();
+  t.rounds=rs; t.status='doing'; t.check=null; t.u=Date.now(); t.su=t.u;
   logEv(day,null,'reopen',kind+':'+key,'reinicio '+(mode||'resume'));
   save(); return true;
 }
@@ -2088,7 +2150,7 @@ function undoReopen(k,day,no){
   rs.pop();
   const done=rs.slice().reverse().find(x=>x.void&&x.end);
   if(done) delete done.void;
-  t.status='done'; t.u=Date.now();
+  t.status='done'; t.u=Date.now(); t.su=t.u;
   logEv(day,null,'undo-reopen','room:'+no,'Corrección de revisión');
   if(t.assignee) sendNotice('前台改正了：'+no+' 房合格，不用重新打扫。','Corrección: la '+no+' está bien, no hace falta repetir.',t.assignee);
   return true;
@@ -2370,7 +2432,7 @@ function saveTimes(){
     const old=(t.rounds||[])[i]||{};
     out.push({start:st,end:en,by:old.by||t.assignee||'admin',void:old.void||false,manual:true});
   }
-  t.rounds=out; t.u=Date.now();
+  t.rounds=out; t.u=Date.now(); t.su=t.u;
   const last=out[out.length-1];
   if(last&&last.start&&!last.end) t.status='doing';
   else if(last&&last.end) t.status='done';
@@ -3831,7 +3893,7 @@ function handle(act,k,el){
     }
     case 'ttdel': {
       const d=ensureDay(UI.sessionAdminDate()); const t=tObj(d,TT.kind,TT.key);
-      t.rounds=(t.rounds||[]).filter((x,i)=>i!==Number(k)); t.u=Date.now(); save(); openTimes(TT.kind,TT.key); break;
+      t.rounds=(t.rounds||[]).filter((x,i)=>i!==Number(k)); t.u=Date.now(); t.su=t.u; save(); openTimes(TT.kind,TT.key); break;
     }
     case 'ttreopen': {
       const kk=UI.sessionAdminDate(), d=ensureDay(kk), t=tObj(d,TT.kind,TT.key);
@@ -3842,7 +3904,7 @@ function handle(act,k,el){
       const kk=UI.sessionAdminDate(), d=ensureDay(kk), t=tObj(d,TT.kind,TT.key);
       const rs=t.rounds||[]; const last=rs[rs.length-1];
       if(last && last.start && !last.end){ last.end=Date.now(); }
-      t.status='done'; t.u=Date.now(); save(); closeModal(); render(); toast('Terminada ✓ · 已结束'); break;
+      t.status='done'; t.u=Date.now(); t.su=t.u; save(); closeModal(); render(); toast('Terminada ✓ · 已结束'); break;
     }
     case 'sendnotice': {
       const tx=($('#noticeInput')||{}).value||'';
